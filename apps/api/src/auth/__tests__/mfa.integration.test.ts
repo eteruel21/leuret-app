@@ -22,6 +22,9 @@ describe("MFA (TOTP) del superadministrador", () => {
   let contractorId: string;
   let recoveryCodes: string[] = [];
   let secret: Buffer;
+  // Código ya consumido en la prueba de verificación; se fija una vez para que no
+  // dependa de en qué segundo cae cada prueba respecto al cambio de paso TOTP.
+  let consumedCode = "";
 
   async function createUser(email: string, role: "super_admin" | "contractor") {
     const hash = await hashPassword(password);
@@ -162,6 +165,7 @@ describe("MFA (TOTP) del superadministrador", () => {
 
     // El paso actual ya se usó al activar; el siguiente entra en la ventana de ±1.
     const next = hotp(secret, currentTotpStep() + 1);
+    consumedCode = next;
     const ok = await verify(mfaToken, { code: next });
     expect(ok.statusCode).toBe(200);
     const body = ok.json();
@@ -176,8 +180,9 @@ describe("MFA (TOTP) del superadministrador", () => {
   });
 
   it("un código TOTP ya usado no sirve otra vez", async () => {
+    expect(consumedCode).not.toBe("");
     const mfaToken = await freshChallenge();
-    const replay = await verify(mfaToken, { code: hotp(secret, currentTotpStep() + 1) });
+    const replay = await verify(mfaToken, { code: consumedCode });
     expect(replay.statusCode).toBe(401);
   });
 
