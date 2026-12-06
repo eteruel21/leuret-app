@@ -516,6 +516,14 @@ export default function ProfileScreen() {
             onPress={() => router.push("/espacios")}
           />
 
+          <LeuretButton
+            label="Sesiones activas"
+            icon="phone-portrait-outline"
+            variant="secondary"
+            accessibilityRole="button"
+            onPress={() => router.push("/sesiones")}
+          />
+
           <ProfileOverview
             details={details}
             loading={detailsLoading}
