@@ -288,13 +288,23 @@ function ensureSuperAdmin(
   return session;
 }
 
+type MfaChallengeResponse = {
+  mfaRequired: true;
+  mfaToken: string;
+  expiresIn: number;
+};
+
+export type AdminLoginResult =
+  | { kind: "session"; session: AdminSession }
+  | { kind: "mfa"; mfaToken: string };
+
 export async function loginAdmin(
   email: string,
   password: string,
   captchaToken: string
-): Promise<AdminSession> {
+): Promise<AdminLoginResult> {
   const response =
-    await publicRequest<AuthResponse>(
+    await publicRequest<AuthResponse | MfaChallengeResponse>(
       "/auth/login",
       {
         method: "POST",
@@ -308,6 +318,12 @@ export async function loginAdmin(
       }
     );
 
+  // Con la verificación en dos pasos activa, el servidor no crea la sesión:
+  // devuelve un desafío de 5 minutos que se canjea en /auth/mfa/verify.
+  if ("mfaRequired" in response) {
+    return { kind: "mfa", mfaToken: response.mfaToken };
+  }
+
   const session =
     ensureSuperAdmin(
       toSession(response)
@@ -315,7 +331,48 @@ export async function loginAdmin(
 
   saveSession(session);
 
+  return { kind: "session", session };
+}
+
+export type MfaCredential = { code: string } | { recoveryCode: string };
+
+export async function verifyAdminMfa(
+  mfaToken: string,
+  credential: MfaCredential
+): Promise<AdminSession> {
+  const response = await publicRequest<AuthResponse>("/auth/mfa/verify", {
+    method: "POST",
+    body: JSON.stringify({ mfaToken, clientType: "web", ...credential })
+  });
+
+  const session = ensureSuperAdmin(toSession(response));
+  saveSession(session);
   return session;
+}
+
+export type MfaStatus = {
+  configured: boolean;
+  enabled: boolean;
+  required: boolean;
+  sessionVerified: boolean;
+};
+
+export function getMfaStatus(): Promise<MfaStatus> {
+  return authenticatedRequest<MfaStatus>("/auth/mfa/status");
+}
+
+export function enrollMfa(): Promise<{ secret: string; otpauthUri: string }> {
+  return authenticatedRequest<{ secret: string; otpauthUri: string }>("/auth/mfa/enroll", {
+    method: "POST",
+    body: "{}"
+  });
+}
+
+export function confirmMfa(code: string): Promise<{ enabled: boolean; recoveryCodes: string[] }> {
+  return authenticatedRequest<{ enabled: boolean; recoveryCodes: string[] }>("/auth/mfa/confirm", {
+    method: "POST",
+    body: JSON.stringify({ code })
+  });
 }
 
 export async function restoreAdminSession():
