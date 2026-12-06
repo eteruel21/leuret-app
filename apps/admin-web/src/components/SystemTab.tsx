@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import type { AdminData } from "../admin-data";
+import { MfaSetupCard } from "./MfaPanels";
 import {
   deleteAccount,
   exportAccountData,
@@ -199,6 +200,13 @@ export function SystemTab({
           <LogOut size={16} />
           Cerrar sesión
         </button>
+      </section>
+
+      <section
+        className="data-card system-card"
+        style={{ gridColumn: "span 2" }}
+      >
+        <MfaSetupCard />
       </section>
 
       <section

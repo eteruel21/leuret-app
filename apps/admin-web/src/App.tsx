@@ -36,10 +36,14 @@ import {
 import {
   ApiError,
   type AdminSession,
+  getMfaStatus,
   loginAdmin,
   logoutAdmin,
   onAdminSessionEnded,
   restoreAdminSession,
+  verifyAdminMfa,
+  type MfaCredential,
+  type MfaStatus,
 } from "./api";
 import TurnstileChallenge from "./TurnstileChallenge";
 import { errorMessage } from "./utils/helpers";
@@ -56,6 +60,7 @@ import { Sidebar, type Tab } from "./components/Sidebar";
 import { DashboardTab } from "./components/DashboardTab";
 import { UsersTab } from "./components/UsersTab";
 import { SystemTab } from "./components/SystemTab";
+import { MfaChallengeForm, MfaSetupCard } from "./components/MfaPanels";
 import { EditorModal, type Editor } from "./components/EditorModal";
 import { UserProfileModal } from "./components/UserProfileModal";
 import { OverviewPanel } from "./components/ops/OverviewPanel";
@@ -187,6 +192,9 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  // Desafío de verificación en dos pasos pendiente tras la contraseña.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaStatus, setMfaStatus] = useState<MfaStatus | null>(null);
 
   // Navegación: la pestaña y el registro abierto viven en el hash (#/obras?id=...)
   // para que el botón «atrás» funcione y cada vista se pueda compartir.
@@ -317,6 +325,19 @@ export default function App() {
 
   useEffect(() => { void retryRestore(); }, [retryRestore]);
 
+  // Si el servidor exige MFA, una sesión sin verificar solo puede activarlo.
+  useEffect(() => {
+    if (!sessionId) {
+      setMfaStatus(null);
+      return undefined;
+    }
+    let cancelled = false;
+    getMfaStatus()
+      .then((status) => { if (!cancelled) setMfaStatus(status); })
+      .catch(() => { if (!cancelled) setMfaStatus(null); });
+    return () => { cancelled = true; };
+  }, [sessionId]);
+
   const clearPanel = useCallback(() => {
     lastDataRequest.current += 1;
     setSession(null);
@@ -387,15 +408,42 @@ export default function App() {
     setAuthError(null);
 
     try {
-      const nextSession = await loginAdmin(email, password, currentCaptchaToken);
-      setSession(nextSession);
+      const result = await loginAdmin(email, password, currentCaptchaToken);
       setPassword("");
+      if (result.kind === "mfa") {
+        setMfaToken(result.mfaToken);
+      } else {
+        setSession(result.session);
+      }
     } catch (error) {
       setSession(null);
       setAuthError(errorMessage(error));
     } finally {
       setAuthLoading(false);
     }
+  }
+
+  async function handleMfaVerify(credential: MfaCredential) {
+    if (!mfaToken || authLoading) return;
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const nextSession = await verifyAdminMfa(mfaToken, credential);
+      setMfaToken(null);
+      setSession(nextSession);
+    } catch (error) {
+      const message = errorMessage(error);
+      setAuthError(message);
+      // Un desafío vencido ya no sirve: hay que volver a poner la contraseña.
+      if (/expir/i.test(message)) setMfaToken(null);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function cancelMfaChallenge() {
+    setMfaToken(null);
+    setAuthError(null);
   }
 
   async function handleSignOut() {
@@ -764,6 +812,18 @@ export default function App() {
   }
 
   if (!session || !isAuthorized) {
+    if (mfaToken) {
+      return (
+        <div className="login-container">
+          <MfaChallengeForm
+            loading={authLoading}
+            error={authError}
+            onSubmit={handleMfaVerify}
+            onCancel={cancelMfaChallenge}
+          />
+        </div>
+      );
+    }
     return (
       <div className="login-container">
         <form className="login-card" onSubmit={handleLogin}>
@@ -808,6 +868,35 @@ export default function App() {
             Iniciar sesión
           </button>
         </form>
+      </div>
+    );
+  }
+
+  if (mfaStatus?.required && !mfaStatus.sessionVerified) {
+    return (
+      <div className="login-container">
+        <div className="login-card">
+          <div className="login-brand">
+            <BrandMark />
+            <h1>Activa la verificación en dos pasos</h1>
+          </div>
+          {mfaStatus.enabled ? (
+            <>
+              <p>Esta sesión no completó la verificación. Cierra sesión e inicia de nuevo con tu código.</p>
+              <button className="button button-primary button-block" onClick={() => void handleSignOut()}>
+                Cerrar sesión
+              </button>
+            </>
+          ) : (
+            <>
+              <p>El panel exige verificación en dos pasos. Actívala para continuar.</p>
+              <MfaSetupCard onFinished={() => window.location.reload()} />
+              <button className="button button-secondary button-block" onClick={() => void handleSignOut()}>
+                Cerrar sesión
+              </button>
+            </>
+          )}
+        </div>
       </div>
     );
   }
