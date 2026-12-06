@@ -509,6 +509,14 @@ export default function ProfileScreen() {
           </Pressable>
 
           <LeuretButton
+            label="Membresía"
+            icon="ribbon-outline"
+            variant="secondary"
+            accessibilityRole="button"
+            onPress={() => router.push("/membresia")}
+          />
+
+          <LeuretButton
             label="Espacios de trabajo"
             icon="swap-horizontal-outline"
             variant="secondary"
