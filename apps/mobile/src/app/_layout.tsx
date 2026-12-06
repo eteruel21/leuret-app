@@ -253,6 +253,7 @@ function RootNavigator() {
         </Stack.Protected>
 
         <Stack.Protected guard={canUseSpaces}>
+          <Stack.Screen name="membresia" options={{ ...stackBackOptions(initialRoute ?? "/"), headerShown: true, title: "Membresía" }} />
           <Stack.Screen name="perfil" />
         </Stack.Protected>
         <Stack.Protected guard={hasActiveCompany || isClientAuthenticated}>
